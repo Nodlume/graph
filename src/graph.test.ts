@@ -299,3 +299,186 @@ describe("Graph — utilities", () => {
     expect(sub.hasEdge("a", "c")).toBe(false);
   });
 });
+
+describe("Graph — parallel edges", () => {
+  it("getEdges returns every edge between a pair, in insertion order", () => {
+    const g = new Graph<string, string>();
+    g.addNode("a", "").addNode("b", "");
+    g.addEdge("a", "b", 1, "x").addEdge("a", "b", 2, "y");
+    expect(g.getEdges("a", "b").map((e) => e.data)).toEqual(["x", "y"]);
+    expect(g.getEdges("b", "a")).toEqual([]);
+  });
+
+  it("removeEdge(edge) removes exactly that edge from both adjacency lists", () => {
+    const g = new Graph<string, string>();
+    g.addNode("a", "").addNode("b", "");
+    g.addEdge("a", "b", 1, "x").addEdge("a", "b", 2, "y");
+    const y = g.getEdges("a", "b")[1];
+    expect(g.removeEdge(y)).toBe(true);
+    expect(g.getEdges("a", "b").map((e) => e.data)).toEqual(["x"]);
+    expect(g.inEdges("b").map((e) => e.data)).toEqual(["x"]);
+    expect(g.removeEdge(y)).toBe(false);
+  });
+
+  it("removeEdge(from, to) keeps out- and in-lists consistent", () => {
+    const g = new Graph<string, string>();
+    g.addNode("a", "").addNode("b", "");
+    g.addEdge("a", "b", 1, "x").addEdge("a", "b", 2, "y");
+    g.removeEdge("a", "b");
+    expect(g.outEdges("a").map((e) => e.data)).toEqual(["y"]);
+    expect(g.inEdges("b").map((e) => e.data)).toEqual(["y"]);
+  });
+
+  it("removeEdge(edge) on an undirected graph removes the edge and its mirror", () => {
+    const g = new Graph<string, string>({ directed: false });
+    g.addNode("a", "").addNode("b", "");
+    g.addEdge("a", "b", 1, "x").addEdge("a", "b", 2, "y");
+    // Remove via the mirrored half seen from the other endpoint
+    const yMirror = g.getEdges("b", "a").find((e) => e.data === "y")!;
+    expect(g.removeEdge(yMirror)).toBe(true);
+    expect(g.getEdges("a", "b").map((e) => e.data)).toEqual(["x"]);
+    expect(g.getEdges("b", "a").map((e) => e.data)).toEqual(["x"]);
+    expect(g.edgeCount).toBe(1);
+  });
+
+  it("undirected edges() keeps parallel edges and matches edgeCount", () => {
+    const g = new Graph<string, string>({ directed: false });
+    g.addNode("a", "").addNode("b", "").addNode("c", "");
+    g.addEdge("a", "b", 1, "x").addEdge("b", "a", 1, "y").addEdge("c", "c", 1, "loop");
+    const edges = g.edges();
+    expect(edges.map((e) => e.data).sort()).toEqual(["loop", "x", "y"]);
+    expect(edges.length).toBe(g.edgeCount);
+    expect(edges.find((e) => e.data === "y")).toMatchObject({ from: "b", to: "a" });
+    expect(g.subgraph(new Set(["a", "b"])).edgeCount).toBe(2);
+  });
+
+  it("removeNode removes every parallel edge touching the node", () => {
+    const g = new Graph<string>();
+    g.addNode("a", "").addNode("b", "");
+    g.addEdge("a", "b").addEdge("a", "b").addEdge("b", "a");
+    g.removeNode("b");
+    expect(g.outEdges("a")).toEqual([]);
+    expect(g.inEdges("a")).toEqual([]);
+    expect(g.edgeCount).toBe(0);
+  });
+});
+
+describe("Graph — security & edge-case invariants", () => {
+  it("rejects NaN and non-primitive NodeIds across addNode and addEdge", () => {
+    const g = new Graph<string>();
+    expect(() => g.addNode(NaN, "bad")).toThrow(TypeError);
+    expect(() => g.addEdge(1, NaN)).toThrow(TypeError);
+    expect(() => g.addEdge(NaN, 1)).toThrow(TypeError);
+    expect(() => g.addNode(null as unknown as string, "bad")).toThrow(TypeError);
+    expect(() => g.addEdge({} as unknown as string, "a")).toThrow(TypeError);
+    expect(g.hasNode(NaN)).toBe(false);
+    expect(g.getNode(NaN)).toBeUndefined();
+    expect(g.removeNode(NaN)).toBe(false);
+  });
+
+  it("rejects negative, NaN, Infinite, string and null weights cleanly", () => {
+    const g = new Graph<string>();
+    expect(() => g.addEdge("a", "b", NaN)).toThrow(RangeError);
+    expect(() => g.addEdge("a", "b", Infinity)).toThrow(RangeError);
+    expect(() => g.addEdge("a", "b", -Infinity)).toThrow(RangeError);
+    expect(() => g.addEdge("a", "b", "1" as unknown as number)).toThrow(RangeError);
+    expect(() => g.addEdge("a", "b", null as unknown as number)).toThrow(RangeError);
+
+    const negUndirected = new Graph<string>({ directed: false });
+    negUndirected.addEdge("a", "b", -1);
+    expect(() => negUndirected.dijkstra("a", "b")).toThrow(RangeError);
+    expect(() => negUndirected.dijkstra("a", "a")).toThrow(RangeError);
+  });
+
+  it("returns undefined from dijkstra when start or end is missing", () => {
+    const g = new Graph<string>();
+    expect(g.dijkstra("ghost", "ghost")).toBeUndefined();
+    g.addNode("a", "A");
+    expect(g.dijkstra("a", "ghost")).toBeUndefined();
+    expect(g.dijkstra("ghost", "a")).toBeUndefined();
+    expect(g.dijkstra("a", "a")).toEqual({ distance: 0, path: ["a"] });
+  });
+
+  it("auto-registers addEdge endpoints so cycle checks, topo sort, traversals and removal stay consistent", () => {
+    const deps = new Graph<string>();
+    deps.addEdge("build", "lint").addEdge("test", "build");
+    expect(deps.nodeCount).toBe(3);
+    expect(deps.topologicalSort()).toEqual(["test", "build", "lint"]);
+    expect(deps.hasCycle()).toBe(false);
+
+    const cyc = new Graph<string>();
+    cyc.addEdge("a", "relay").addEdge("relay", "a");
+    expect(cyc.hasCycle()).toBe(true);
+    expect(() => cyc.topologicalSort()).toThrow("cycle");
+
+    const visited: (string | number)[] = [];
+    const chain = new Graph<string>();
+    chain.addNode("entry", "E").addNode("target", "T");
+    chain.addEdge("entry", "relay").addEdge("relay", "target");
+    chain.bfs("entry", (n) => {
+      visited.push(n.id);
+    });
+    expect(visited).toEqual(["entry", "relay", "target"]);
+    expect(chain.dijkstra("entry", "target")).toEqual({
+      distance: 2,
+      path: ["entry", "relay", "target"],
+    });
+    expect(chain.removeNode("relay")).toBe(true);
+    expect(chain.nodeCount).toBe(2);
+
+    const undirTree = new Graph<string>({ directed: false });
+    undirTree.addNode("hub", "H");
+    undirTree.addEdge("p1", "hub").addEdge("hub", "p2");
+    expect(undirTree.hasCycle()).toBe(false);
+  });
+
+  it("handles deep directed chains in hasCycle without overflowing the call stack", () => {
+    const g = new Graph<number>();
+    const depth = 25_000;
+    for (let i = 0; i < depth; i++) {
+      g.addEdge(i, i + 1);
+    }
+    expect(g.hasCycle()).toBe(false);
+    g.addEdge(depth, 0);
+    expect(g.hasCycle()).toBe(true);
+  });
+
+  it("isolates outEdges/inEdges arrays, protects edge detachment against mutation, and deduplicates undirected self-loops in getEdges", () => {
+    const g = new Graph<string, string>({ directed: false });
+    g.addEdge("a", "a", 1, "self");
+    expect(g.getEdges("a", "a")).toHaveLength(1);
+    expect(g.edgeCount).toBe(1);
+
+    g.addEdge("a", "b", 2, "ab");
+    const outCopy = g.outEdges("a");
+    outCopy.length = 0;
+    expect(g.outEdges("a")).toHaveLength(3); // 2 for self-loop directions + 1 for a->b
+
+    const edge = g.getEdge("a", "b")!;
+    (edge as { from: string; to: string }).from = "tampered";
+    expect(g.removeEdge(edge)).toBe(true);
+    expect(g.hasEdge("a", "b")).toBe(false);
+
+    // Mutating returned edge endpoints before removeNode() still detaches canonical adjacency entries
+    const dir = new Graph<string, string>({ directed: true });
+    dir.addEdge("u", "v", 1, "uv");
+    const uv = dir.getEdge("u", "v")!;
+    (uv as { from: string; to: string }).to = "bogus";
+    expect(dir.removeNode("u")).toBe(true);
+    expect(dir.predecessors("v")).toEqual([]);
+    expect(dir.inEdges("v")).toEqual([]);
+    expect(dir.connectedComponents()).toEqual([["v"]]);
+    expect(dir.hasCycle()).toBe(false);
+    expect(dir.topologicalSort()).toEqual(["v"]);
+  });
+
+  it("handles many parallel edges in dijkstra via binary min-heap", () => {
+    const g = new Graph<number>();
+    for (let w = 2000; w >= 1; w--) {
+      g.addEdge(0, 1, w);
+    }
+    g.addEdge(1, 2, 3);
+    expect(g.dijkstra(0, 2)).toEqual({ distance: 4, path: [0, 1, 2] });
+  });
+});
+

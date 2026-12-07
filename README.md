@@ -59,11 +59,13 @@ new Graph<T, E>(opts?: { directed?: boolean })
 | Method | Returns | Description |
 |---|---|---|
 | `addEdge(from, to, weight?, data?)` | `this` | Add an edge (chainable, default weight 1) |
-| `getEdge(from, to)` | `Edge<E> \| undefined` | Get edge between two nodes |
+| `getEdge(from, to)` | `Edge<E> \| undefined` | First edge between two nodes |
+| `getEdges(from, to)` | `Edge<E>[]` | All parallel edges between two nodes, in insertion order |
 | `hasEdge(from, to)` | `boolean` | Check if edge exists |
-| `removeEdge(from, to)` | `boolean` | Remove an edge |
+| `removeEdge(from, to)` | `boolean` | Remove the first edge between two nodes |
+| `removeEdge(edge)` | `boolean` | Remove exactly this stored edge (pick one of several parallel edges) |
 | `edgeCount` | `number` | Number of edges |
-| `edges()` | `Edge<E>[]` | All edges (deduplicated for undirected) |
+| `edges()` | `Edge<E>[]` | All edges (each undirected edge once; parallel edges kept) |
 
 ### Neighbors & Degree
 
@@ -147,9 +149,10 @@ npm run build      # compile TypeScript
 ## Gotchas
 
 - **addEdge auto-creates nodes** with `undefined` data. If you need typed data, call `addNode` first.
-- **Undirected edges** are stored as two directed entries internally. `edges()` deduplicates but `outEdges()`/`inEdges()` do not.
+- **Undirected edges** are stored as two directed entries per pair. `edges()` returns each edge once while `outEdges()`/`inEdges()` list both directions.
+- **Parallel edges** are allowed. `getEdge`, `hasEdge` and `removeEdge(from, to)` act on the first one; use `getEdges(from, to)` and `removeEdge(edge)` to address a specific one.
 - **topologicalSort** throws `"Graph contains a cycle"` — catch it or check `hasCycle()` first.
-- **dijkstra** uses an array-based priority queue — fine for moderate sizes, not for 100k+ node graphs.
+- **dijkstra** uses a binary min-heap priority queue ($O((V + E) \log E)$) and throws `RangeError` on negative edge weights.
 - **reachableFrom** excludes the start node itself unless a cycle leads back to it.
 
 ## Common Patterns

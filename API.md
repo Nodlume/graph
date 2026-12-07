@@ -8,14 +8,14 @@ Distilled API surface for agent prompts and quick reference. 7 exports from `src
 export type NodeId = string | number
 
 export interface GraphNode<T = unknown> {
-  id: NodeId
+  readonly id: NodeId
   data: T
 }
 
 export interface Edge<E = unknown> {
-  from: NodeId
-  to: NodeId
-  weight: number
+  readonly from: NodeId
+  readonly to: NodeId
+  readonly weight: number
   data: E
 }
 
@@ -46,9 +46,11 @@ export class Graph<T = unknown, E = unknown> {
 
   // ── Edges ──────────────────────────────────────────
   addEdge(from: NodeId, to: NodeId, weight?: number, data?: E): this
-  getEdge(from: NodeId, to: NodeId): Edge<E> | undefined
+  getEdge(from: NodeId, to: NodeId): Edge<E> | undefined     // first of any parallel edges
+  getEdges(from: NodeId, to: NodeId): Edge<E>[]               // all parallel edges, insertion order
   hasEdge(from: NodeId, to: NodeId): boolean
-  removeEdge(from: NodeId, to: NodeId): boolean
+  removeEdge(from: NodeId, to: NodeId): boolean               // removes the first
+  removeEdge(edge: Edge<E>): boolean                          // removes exactly this stored edge
   get edgeCount(): number
   edges(): Edge<E>[]
   neighbors(id: NodeId): NodeId[]
@@ -94,7 +96,8 @@ export class Graph<T = unknown, E = unknown> {
 ## Notes
 
 - Adjacency-list representation. Directed by default.
-- `addEdge` auto-creates missing nodes. For undirected, both directions are stored internally.
-- `edges()` deduplicates for undirected graphs.
+- `addEdge` auto-creates missing nodes. For undirected graphs, both directions are stored as mirrored entries.
+- `edges()` returns each undirected edge once (in the direction it was added) and keeps parallel edges; its length equals `edgeCount`.
+- Parallel edges are allowed. Edge objects returned by `getEdge`, `getEdges`, `outEdges`, `inEdges` and `edges` are the stored edges, so they can be passed to `removeEdge(edge)`. For undirected graphs either half of a pair removes both.
 - `reachableFrom` includes the start node only if a cycle leads back to it.
 - Visitor callbacks can return `false` to stop traversal early.
